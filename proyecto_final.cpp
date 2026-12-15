@@ -337,6 +337,13 @@ public:
         }
     }
 
+    bool todosResueltos() {
+        for (int i = 0; i < tam; i++) {
+            if (!v[i].estaResuelto()) return false;
+        }
+        return tam > 0;
+    }
+
     Ejercicio* obtener(int i) { return &v[i]; }
     int getTam() { return tam; }
 };
@@ -458,6 +465,7 @@ private:
     const char* mensaje;
     int filaSel, colSel;
     int pistaF, pistaC;   // casilla de la pista (-1 = sin pista)
+    bool finalVisto;      // true cuando se cerro la pantalla final
     bool coronando;
     int filaCor, colCor;
 
@@ -482,6 +490,22 @@ private:
         if (e->estaResuelto()) mensaje = "Ya lo resolviste (no suma puntos)";
         else mensaje = "Encuentra el mate";
         notas.limpiar();
+    }
+
+    // Busca la pieza que hay que mover y marca su casilla
+    bool mostrarFinal() {
+        return !finalVisto && ejercicios->todosResueltos();
+    }
+
+    void dibujarFinal() {
+        DrawRectangle(0, 0, 1040, 720, Fade(BLACK, 0.6f));
+        DrawRectangle(140, 190, 440, 300, RAYWHITE);
+        DrawRectangleLines(140, 190, 440, 300, DARKGRAY);
+        DrawText("Terminaste!", 235, 215, 40, DARKGREEN);
+        DrawText(TextFormat("Ejercicios resueltos: %d", ejercicios->getTam()), 175, 285, 24, BLACK);
+        DrawText(TextFormat("Puntos: %d", puntaje.getPuntos()), 175, 325, 24, BLACK);
+        DrawText(TextFormat("Mejor racha: %d", puntaje.getMejorRacha()), 175, 365, 24, BLACK);
+        dibujarBoton(315, 425, "Cerrar");
     }
 
     // Busca la pieza que hay que mover y marca su casilla
@@ -663,6 +687,7 @@ public:
         colCor = 0;
         pistaF = -1;
         pistaC = -1;
+        finalVisto = false;
         cargarEjercicio();
     }
 
@@ -684,6 +709,11 @@ public:
 
     void revisarClic() {
         if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+
+        if (mostrarFinal()) {   // con la pantalla final solo funciona el boton
+            if (botonPulsado(315, 425)) finalVisto = true;
+            return;
+        }
 
         // Botones
         if (botonPulsado(PANEL + 180, 70) && !terminado && !coronando) {
@@ -742,6 +772,7 @@ public:
     void dibujar() {
         dibujarTablero();
         dibujarPanel();
+        if (mostrarFinal()) dibujarFinal();
     }
 };
 
