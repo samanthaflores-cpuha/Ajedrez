@@ -1,5 +1,6 @@
 #include "raylib.h"
-#include <cstdlib>   // abs
+#include <cstdlib>   // abs, rand
+#include <ctime>     // time
 
 const int CASILLA = 80;   // tamano de cada casilla en pixeles
 const int MARGEN = 40;    // espacio para letras y numeros
@@ -300,7 +301,7 @@ public:
 // ================= LISTA DE EJERCICIOS =================
 class ListaEjercicios {
 private:
-    static const int MAX = 20;
+    static const int MAX = 40;
     Ejercicio v[MAX];
     int tam;
 public:
@@ -310,6 +311,17 @@ public:
         if (tam >= MAX) return;   // validacion
         v[tam].cargar(p, turno, mate);
         tam++;
+    }
+
+    // Mezcla el banco (Fisher-Yates) y se queda solo con cantidad ejercicios
+    void elegirAlAzar(int cantidad) {
+        for (int i = tam - 1; i > 0; i--) {
+            int j = rand() % (i + 1);
+            Ejercicio aux = v[i];
+            v[i] = v[j];
+            v[j] = aux;
+        }
+        if (cantidad < tam) tam = cantidad;
     }
 
     // Ordenamiento burbuja: primero los mas faciles
@@ -445,6 +457,7 @@ private:
     bool terminado;
     const char* mensaje;
     int filaSel, colSel;
+    int pistaF, pistaC;   // casilla de la pista (-1 = sin pista)
     bool coronando;
     int filaCor, colCor;
 
@@ -464,8 +477,39 @@ private:
         coronando = false;
         filaSel = -1;
         colSel = -1;
-        mensaje = "Encuentra el mate";
+        pistaF = -1;
+        pistaC = -1;
+        if (e->estaResuelto()) mensaje = "Ya lo resolviste (no suma puntos)";
+        else mensaje = "Encuentra el mate";
         notas.limpiar();
+    }
+
+    // Busca la pieza que hay que mover y marca su casilla
+    void buscarPista() {
+        char color = ejercicios->obtener(actual)->getTurno();
+        const char opciones[] = "QRBN";
+
+        for (int f1 = 0; f1 < 8; f1++) {
+            for (int c1 = 0; c1 < 8; c1++) {
+                if (tablero->obtener(f1, c1)->getColor() != color) continue;
+                for (int f2 = 0; f2 < 8; f2++) {
+                    for (int c2 = 0; c2 < 8; c2++) {
+                        if (!tablero->esLegal(f1, c1, f2, c2)) continue;
+
+                        for (int i = 0; i < 4; i++) {
+                            Tablero prueba = *tablero;
+                            prueba.mover(f1, c1, f2, c2, opciones[i]);
+                            if (prueba.mateForzado(color, faltan)) {
+                                pistaF = f1;
+                                pistaC = c1;
+                                mensaje = "Pista: mueve la pieza azul";
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // El rival responde con su primera jugada legal
@@ -494,6 +538,8 @@ private:
         prueba.mover(f1, c1, f2, c2, nueva);
         bool correcta = prueba.mateForzado(color, faltan);
         notas.agregar(*tablero, f1, c1, f2, c2, nueva, correcta);
+        pistaF = -1;   // la pista ya se uso
+        pistaC = -1;
 
         if (!correcta) {
             puntaje.error();
@@ -505,6 +551,7 @@ private:
         if (tablero->esMate(rival(color))) {
             terminado = true;
             mensaje = "Correcto! Jaque mate";
+            if (e->estaResuelto()) mensaje = "Correcto, pero ya estaba resuelto";
             if (!e->estaResuelto()) {   // no se suma dos veces
                 puntaje.acierto(e->getMate());
                 e->marcarResuelto();
@@ -550,6 +597,7 @@ private:
 
                 Color fondo = BROWN;
                 if ((f + c) % 2 == 0) fondo = BEIGE;
+                if (f == pistaF && c == pistaC) fondo = SKYBLUE;
                 if (f == filaSel && c == colSel) fondo = YELLOW;
                 if (jaque && p->getTipo() == 'K' && p->getColor() == enTurno) fondo = RED;
                 DrawRectangle(x, y, CASILLA, CASILLA, fondo);
@@ -589,6 +637,7 @@ private:
         DrawText(bando, PANEL, 76, 20, DARKBLUE);
         DrawText(TextFormat("Mate en %d", e->getMate()), PANEL, 102, 20, DARKBLUE);
         DrawText(mensaje, PANEL, 140, 18, MAROON);
+        if (e->estaResuelto()) DrawText("Ejercicio RESUELTO", PANEL, 160, 18, DARKGREEN);
 
         DrawText(TextFormat("Puntos: %d", puntaje.getPuntos()), PANEL, 185, 22, BLACK);
         DrawText(TextFormat("Racha: %d", puntaje.getRacha()), PANEL, 213, 20, BLACK);
@@ -599,6 +648,7 @@ private:
             DrawText(TextFormat("%d. %s", i + 1, notas.obtener(i)), PANEL, 315 + i * 24, 20, DARKGRAY);
         }
 
+        dibujarBoton(PANEL + 180, 70, "Pista");
         dibujarBoton(PANEL, 644, "Anterior");
         dibujarBoton(PANEL + 100, 644, "Reiniciar");
         dibujarBoton(PANEL + 200, 644, "Siguiente");
@@ -611,6 +661,8 @@ public:
         actual = 0;
         filaCor = 0;
         colCor = 0;
+        pistaF = -1;
+        pistaC = -1;
         cargarEjercicio();
     }
 
@@ -634,6 +686,10 @@ public:
         if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
 
         // Botones
+        if (botonPulsado(PANEL + 180, 70) && !terminado && !coronando) {
+            buscarPista();
+            return;
+        }
         if (botonPulsado(PANEL, 644) && actual > 0) {
             actual--;
             cargarEjercicio();
@@ -722,12 +778,57 @@ void cargarEjercicios(ListaEjercicios* l) {
     l->agregar(e8, 'b', 2);
     l->agregar(e9, 'b', 1);
     l->agregar(e10, 'b', 2);
+
+    // ---- 20 ejercicios nuevos (banco de 30) ----
+    const char e11[8][9] = {"......k.", ".....ppp", "........", "........", "........", "........", "........", "R.....K."};
+    const char e12[8][9] = {".......k", "......pp", "........", "........", "........", "........", "........", ".R....K."};
+    const char e13[8][9] = {".......k", "........", ".....K..", "........", "........", "........", "........", "......Q."};
+    const char e14[8][9] = {"k.......", "........", ".K......", "........", "........", "........", "........", ".......R"};
+    const char e15[8][9] = {"....r.k.", ".....ppp", "........", "........", "........", "........", ".....PPP", "....R.K."};
+    const char e16[8][9] = {"...q..k.", ".....ppp", "........", "........", "........", "........", ".....PPP", "......K."};
+    const char e17[8][9] = {"......k.", "........", "........", "........", "......n.", "........", "......PP", "......RK"};
+    const char e18[8][9] = {"....r.k.", "........", "........", "........", "........", "........", ".....PPP", "......K."};
+    const char e19[8][9] = {"...R....", "....k...", "..Q.....", "........", "........", "..Kn....", "...p....", "........"};
+    const char e20[8][9] = {"....R...", "........", ".......Q", "........", "k.......", "..p.....", "........", "......K."};
+    const char e21[8][9] = {"........", "........", "p......n", "..R.p...", "........", "........", "k.......", ".R..K..."};
+    const char e22[8][9] = {"......Q.", "..R.....", "........", ".k......", "....p.K.", "........", "........", "........"};
+    const char e23[8][9] = {".Q......", "........", ".R......", "........", ".K......", "........", ".....p..", ".k......"};
+    const char e24[8][9] = {".......Q", ".....p..", "........", "........", "........", "...K....", "........", "....k..."};
+    const char e25[8][9] = {"K...k..r", "........", "........", "........", ".....q..", ".P..P...", "........", "........"};
+    const char e26[8][9] = {"........", "....PP..", ".......r", "P.q.....", "........", "........", "...k....", ".K......"};
+    const char e27[8][9] = {"........", ".q......", "...P.k..", ".......r", "........", "........", "........", ".....K.."};
+    const char e28[8][9] = {"....K...", "........", "r.......", "........", "........", "k...P...", "......P.", ".......q"};
+    const char e29[8][9] = {".....K..", "........", "q.......", "........", "..r.....", "........", "...P....", "......k."};
+    const char e30[8][9] = {"..kr....", "........", "K...P...", "........", "P...q...", ".......P", "........", "........"};
+
+    l->agregar(e11, 'w', 1);
+    l->agregar(e12, 'w', 1);
+    l->agregar(e13, 'w', 1);
+    l->agregar(e14, 'w', 1);
+    l->agregar(e15, 'w', 1);
+    l->agregar(e16, 'b', 1);
+    l->agregar(e17, 'b', 1);
+    l->agregar(e18, 'b', 1);
+    l->agregar(e19, 'w', 2);
+    l->agregar(e20, 'w', 2);
+    l->agregar(e21, 'w', 2);
+    l->agregar(e22, 'w', 2);
+    l->agregar(e23, 'w', 2);
+    l->agregar(e24, 'w', 2);
+    l->agregar(e25, 'b', 2);
+    l->agregar(e26, 'b', 2);
+    l->agregar(e27, 'b', 2);
+    l->agregar(e28, 'b', 2);
+    l->agregar(e29, 'b', 2);
+    l->agregar(e30, 'b', 2);
 }
 
 int main() {
     Tablero tablero;
     ListaEjercicios ejercicios;
-    cargarEjercicios(&ejercicios);
+    srand(time(0));                    // cambia el azar en cada partida
+    cargarEjercicios(&ejercicios);     // banco de 30 ejercicios
+    ejercicios.elegirAlAzar(10);       // se juegan 10
     ejercicios.ordenarPorDificultad();
 
     SetTraceLogLevel(LOG_WARNING);   // menos texto en la terminal
