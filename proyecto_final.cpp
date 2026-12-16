@@ -244,6 +244,27 @@ public:
         return casillaAtacadaPor(fRey, cRey, turnoAtacante);
     }
 
+    // Jaque mate: el rey del bando indicado esta en jaque y no tiene ninguna jugada legal
+    bool esJaqueMate(char bandoRey) {
+        if (!estaEnJaque(bandoRey)) return false;
+
+        for (int f1 = 0; f1 < filas; f1++) {
+            for (int c1 = 0; c1 < columnas; c1++) {
+                int p = m[f1][c1];
+                if ((bandoRey == 'w' && p > 0) || (bandoRey == 'b' && p < 0)) {
+                    for (int f2 = 0; f2 < filas; f2++) {
+                        for (int c2 = 0; c2 < columnas; c2++) {
+                            if (esMovimientoValido(f1, c1, f2, c2, bandoRey)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     bool puedeEnrocar(int f1, int c1, int f2, int c2) {
         int rey = obtener(f1, c1);
         if (abs(rey) != 6 || movida[f1][c1]) return false;
@@ -365,7 +386,9 @@ public:
         }
 
         char rival = (turno == 'w') ? 'b' : 'w';
-        if (estaEnJaque(rival)) {
+        if (esJaqueMate(rival)) {
+            notaOut += '#';
+        } else if (estaEnJaque(rival)) {
             notaOut += '+';
         }
         return true;
@@ -647,6 +670,8 @@ int main() {
     int actual = 0;
     bool resuelto[10] = {false};
     bool verCompletado = false;
+    bool jaqueMateAlcanzado = false;
+    string ganadorTexto = "";
 
     char turnoTablero = puzzles[actual].bandoObjetivo;
     bool turnoCompuPendiente = false;
@@ -671,7 +696,7 @@ int main() {
         }
 
         // Respuesta automatica y 100% legal de la computadora (bando rival)
-        if (!verCompletado && turnoCompuPendiente && !anim.activa) {
+        if (!verCompletado && !jaqueMateAlcanzado && turnoCompuPendiente && !anim.activa) {
             esperaCompu -= dt;
             if (esperaCompu <= 0.0f) {
                 turnoCompuPendiente = false;
@@ -690,8 +715,15 @@ int main() {
                     if (tablero.ejecutarJugada(jc.f1, jc.c1, jc.f2, jc.c2, bandoCompu, coronaCompu, notaCompu, ptsCapCompu)) {
                         historial.Cargar(notaCompu);
                         iniciarAnimacion(anim, piezaCompu, jc.f1, jc.c1, jc.f2, jc.c2, MARGEN, CASILLA);
-                        turnoTablero = bandoUsuario;
-                        estado = string("Compu respondio: ") + notaCompu + ". Tu turno.";
+
+                        if (tablero.esJaqueMate(bandoUsuario)) {
+                            jaqueMateAlcanzado = true;
+                            ganadorTexto = (bandoCompu == 'w') ? "Ganan BLANCAS" : "Ganan NEGRAS";
+                            estado = "JAQUE MATE! " + ganadorTexto + ". Ve al siguiente ejercicio.";
+                        } else {
+                            turnoTablero = bandoUsuario;
+                            estado = string("Compu respondio: ") + notaCompu + ". Tu turno.";
+                        }
                     } else {
                         turnoTablero = bandoUsuario;
                     }
@@ -711,6 +743,8 @@ int main() {
                     for (int i = 0; i < NUM_PROBLEMAS; i++) resuelto[i] = false;
                     actual = 0;
                     verCompletado = false;
+                    jaqueMateAlcanzado = false;
+                    ganadorTexto = "";
                     turnoTablero = puzzles[actual].bandoObjetivo;
                     turnoCompuPendiente = false;
                     fSel = -1;
@@ -732,6 +766,8 @@ int main() {
                         fSel = -1;
                         cSel = -1;
                         eligiendoCorona = false;
+                        jaqueMateAlcanzado = false;
+                        ganadorTexto = "";
                         turnoTablero = puzzles[actual].bandoObjetivo;
                         turnoCompuPendiente = false;
                         anim.activa = false;
@@ -745,13 +781,15 @@ int main() {
                     fSel = -1;
                     cSel = -1;
                     eligiendoCorona = false;
+                    jaqueMateAlcanzado = false;
+                    ganadorTexto = "";
                     turnoTablero = puzzles[actual].bandoObjetivo;
                     turnoCompuPendiente = false;
                     anim.activa = false;
                     anim.ultF1 = anim.ultC1 = anim.ultF2 = anim.ultC2 = -1;
                     tablero.cargarPosicion(puzzles[actual].tableroInicial);
                     estado = "Problema reiniciado.";
-                } else if (eligiendoCorona) {
+                } else if (!jaqueMateAlcanzado && eligiendoCorona) {
                     const char ops[4] = {'D', 'T', 'A', 'C'};
                     for (int k = 0; k < 4; k++) {
                         Rectangle recOp = { (float)PANEL_X + k * 72, 468, 64, 42 };
@@ -766,29 +804,41 @@ int main() {
                             string nota;
                             int ptsCap = 0;
                             char bandoUsuario = puzzles[actual].bandoObjetivo;
+                            char rival = (bandoUsuario == 'w') ? 'b' : 'w';
                             if (tablero.ejecutarJugada(fSel, cSel, fCorona, cCorona, bandoUsuario, ops[k], nota, ptsCap)) {
                                 historial.Cargar(nota);
                                 iniciarAnimacion(anim, piezaAnim, fSel, cSel, fCorona, cCorona, MARGEN, CASILLA);
-                                if (nota == puzzles[actual].solucion) {
+
+                                if (tablero.esJaqueMate(rival)) {
+                                    jaqueMateAlcanzado = true;
+                                    ganadorTexto = (bandoUsuario == 'w') ? "Ganan BLANCAS" : "Ganan NEGRAS";
                                     if (!resuelto[actual]) {
                                         resuelto[actual] = true;
                                         marcadorPuntos.sumarAcierto(puzzles[actual].puntosBase, ptsCap);
                                     }
-                                    estado = "Correcto! Jugada: " + nota;
+                                    estado = "JAQUE MATE! " + ganadorTexto + ". Ve al siguiente ejercicio.";
                                 } else {
-                                    marcadorPuntos.registrarFallo();
-                                    estado = "Jugada " + nota + " (esperada: " + puzzles[actual].solucion + ")";
+                                    if (nota == puzzles[actual].solucion) {
+                                        if (!resuelto[actual]) {
+                                            resuelto[actual] = true;
+                                            marcadorPuntos.sumarAcierto(puzzles[actual].puntosBase, ptsCap);
+                                        }
+                                        estado = "Correcto! Jugada: " + nota;
+                                    } else {
+                                        marcadorPuntos.registrarFallo();
+                                        estado = "Jugada " + nota + " (esperada: " + puzzles[actual].solucion + ")";
+                                    }
+                                    turnoTablero = rival;
+                                    turnoCompuPendiente = true;
+                                    esperaCompu = 0.45f;
                                 }
-                                turnoTablero = (bandoUsuario == 'w') ? 'b' : 'w';
-                                turnoCompuPendiente = true;
-                                esperaCompu = 0.45f;
                             }
                             eligiendoCorona = false;
                             fSel = -1;
                             cSel = -1;
                         }
                     }
-                } else {
+                } else if (!jaqueMateAlcanzado) {
                     int colClic = ((int)mouse.x - MARGEN) / CASILLA;
                     int filaClic = ((int)mouse.y - MARGEN) / CASILLA;
 
@@ -822,22 +872,34 @@ int main() {
                                         int piezaMovida = tablero.obtener(fSel, cSel);
                                         string nota;
                                         int ptsCap = 0;
+                                        char rival = (bandoUsuario == 'w') ? 'b' : 'w';
                                         if (tablero.ejecutarJugada(fSel, cSel, filaClic, colClic, bandoUsuario, 'D', nota, ptsCap)) {
                                             historial.Cargar(nota);
                                             iniciarAnimacion(anim, piezaMovida, fSel, cSel, filaClic, colClic, MARGEN, CASILLA);
-                                            if (nota == puzzles[actual].solucion) {
+
+                                            if (tablero.esJaqueMate(rival)) {
+                                                jaqueMateAlcanzado = true;
+                                                ganadorTexto = (bandoUsuario == 'w') ? "Ganan BLANCAS" : "Ganan NEGRAS";
                                                 if (!resuelto[actual]) {
                                                     resuelto[actual] = true;
                                                     marcadorPuntos.sumarAcierto(puzzles[actual].puntosBase, ptsCap);
                                                 }
-                                                estado = "Correcto! Jugada: " + nota;
+                                                estado = "JAQUE MATE! " + ganadorTexto + ". Ve al siguiente ejercicio.";
                                             } else {
-                                                marcadorPuntos.registrarFallo();
-                                                estado = "Jugada " + nota + " (esperada: " + puzzles[actual].solucion + ")";
+                                                if (nota == puzzles[actual].solucion) {
+                                                    if (!resuelto[actual]) {
+                                                        resuelto[actual] = true;
+                                                        marcadorPuntos.sumarAcierto(puzzles[actual].puntosBase, ptsCap);
+                                                    }
+                                                    estado = "Correcto! Jugada: " + nota;
+                                                } else {
+                                                    marcadorPuntos.registrarFallo();
+                                                    estado = "Jugada " + nota + " (esperada: " + puzzles[actual].solucion + ")";
+                                                }
+                                                turnoTablero = rival;
+                                                turnoCompuPendiente = true;
+                                                esperaCompu = 0.45f;
                                             }
-                                            turnoTablero = (bandoUsuario == 'w') ? 'b' : 'w';
-                                            turnoCompuPendiente = true;
-                                            esperaCompu = 0.45f;
                                         }
                                         fSel = -1;
                                         cSel = -1;
@@ -895,7 +957,8 @@ int main() {
                         dibujarFicha(sprites, val, (float)x, (float)y, CASILLA);
                     }
 
-                    if (!eligiendoCorona && !turnoCompuPendiente && turnoTablero == puzzles[actual].bandoObjetivo &&
+                    if (!eligiendoCorona && !jaqueMateAlcanzado && !turnoCompuPendiente &&
+                        turnoTablero == puzzles[actual].bandoObjetivo &&
                         fSel != -1 && cSel != -1 &&
                         tablero.esMovimientoValido(fSel, cSel, f, c, turnoTablero)) {
                         DrawCircle(x + CASILLA / 2, y + CASILLA / 2, 8, Fade(DARKGREEN, 0.72f));
@@ -947,7 +1010,14 @@ int main() {
                 }
             }
 
-            if (eligiendoCorona) {
+            if (jaqueMateAlcanzado) {
+                Rectangle bannerMate = { (float)PANEL_X, 412, 305, 82 };
+                DrawRectangleRec(bannerMate, Color{255, 244, 214, 255});
+                DrawRectangleLinesEx(bannerMate, 2, DARKGREEN);
+                DrawText("JAQUE MATE!", (int)bannerMate.x + 12, (int)bannerMate.y + 8, 20, MAROON);
+                DrawText(ganadorTexto.c_str(), (int)bannerMate.x + 12, (int)bannerMate.y + 32, 18, DARKBLUE);
+                DrawText("Ve al siguiente ejercicio.", (int)bannerMate.x + 12, (int)bannerMate.y + 55, 17, DARKGREEN);
+            } else if (eligiendoCorona) {
                 DrawText("Coronar a:", PANEL_X, 442, 19, DARKBLUE);
                 const char ops[4] = {'D', 'T', 'A', 'C'};
                 for (int k = 0; k < 4; k++) {
